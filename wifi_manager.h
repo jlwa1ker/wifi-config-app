@@ -39,4 +39,10 @@ IPAddress wifiManager_getIP();
 // Check if currently connected to a WiFi network (STA mode)
 bool wifiManager_isConnected();
 
+// Attempt to reconnect using stored credentials.
+// Non-blocking check: if already connected, returns true immediately.
+// If disconnected, attempts reconnection with timeout.
+// Returns true if connected (was already connected or reconnection succeeded).
+bool wifiManager_ensureConnected(const char* ssid, const char* password);
+
 #endif

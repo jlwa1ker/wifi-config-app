@@ -200,6 +200,56 @@ bool healthClient_getCached(char* status, char* version);
 #endif
 ```
 
+### WiFi Connection Monitoring (`include/wifi_reconnect_logic.h`, integration in `wifi-config-app.ino`)
+
+The WiFi reconnection state machine monitors the connection in STA mode and automatically reconnects when the connection is lost. The pure logic is in a testable header; the sketch drives it.
+
+```cpp
+// include/wifi_reconnect_logic.h
+#define WIFI_RECONNECT_BACKOFF_MS 30000UL  // 30 seconds between retries
+
+enum WifiReconnectState {
+    WIFI_CONNECTED,     // WiFi is connected, normal operation
+    WIFI_DISCONNECTED,  // WiFi lost, ready to attempt reconnection
+    WIFI_RECONNECTING,  // Reconnection attempt in progress
+    WIFI_BACKOFF        // Reconnection failed, waiting before next attempt
+};
+
+struct WifiReconnectData {
+    WifiReconnectState state;
+    unsigned long backoffStartMs;
+};
+
+void wifiReconnect_init(WifiReconnectData& data);
+void wifiReconnect_connected(WifiReconnectData& data);
+void wifiReconnect_disconnected(WifiReconnectData& data);
+bool wifiReconnect_shouldAttempt(const WifiReconnectData& data, unsigned long now_ms);
+void wifiReconnect_attemptStarted(WifiReconnectData& data);
+void wifiReconnect_attemptSucceeded(WifiReconnectData& data);
+void wifiReconnect_attemptFailed(WifiReconnectData& data, unsigned long now_ms);
+bool wifiReconnect_isDisconnected(const WifiReconnectData& data);
+```
+
+```cpp
+// wifi_manager.h (new function)
+// Attempt to reconnect using stored credentials.
+// Non-blocking check: if already connected, returns true immediately.
+// If disconnected, attempts reconnection with timeout.
+bool wifiManager_ensureConnected(const char* ssid, const char* password);
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONNECTED : boot connection succeeded
+    CONNECTED --> DISCONNECTED : WiFi.status() != WL_CONNECTED
+    DISCONNECTED --> RECONNECTING : attempt reconnection
+    RECONNECTING --> CONNECTED : reconnection succeeds
+    RECONNECTING --> BACKOFF : reconnection fails (timeout)
+    BACKOFF --> DISCONNECTED : 30 seconds elapsed
+```
+
+The status bar shows "DCN" (disconnected) when the state machine is not in CONNECTED. Sensor polling and caching continue regardless of connection state; only uploads are skipped when disconnected.
+
 ### Component Interaction Sequence
 
 ```mermaid
@@ -347,6 +397,12 @@ The `valid` field acts as a sentinel. When credentials are cleared, only this fl
 *For any* sequence of health endpoint failures, the health client shall make at most 4 total requests (1 initial + 3 retries) and shall return success if and only if at least one attempt succeeds within those bounds.
 
 **Validates: Requirements 7.2**
+
+### Property 9: WiFi reconnection backoff respects minimum delay
+
+*For any* failed reconnection attempt at time T, the state machine shall not indicate that another attempt should be made until at least `WIFI_RECONNECT_BACKOFF_MS` (30 seconds) have elapsed after T.
+
+**Validates: Requirements 10.4**
 
 ## Error Handling
 

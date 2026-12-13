@@ -73,3 +73,27 @@ IPAddress wifiManager_getIP() {
 bool wifiManager_isConnected() {
   return (WiFi.status() == WL_CONNECTED);
 }
+
+bool wifiManager_ensureConnected(const char* ssid, const char* password) {
+  if (WiFi.status() == WL_CONNECTED) {
+    return true;
+  }
+
+  // Connection lost — attempt reconnection
+  Serial.println("WiFi disconnected. Attempting reconnection...");
+  WiFi.begin(ssid, password);
+
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED) {
+    if (millis() - start >= WIFI_CONNECT_TIMEOUT_MS) {
+      Serial.println("Reconnection timed out.");
+      WiFi.disconnect();
+      return false;
+    }
+    delay(100);
+  }
+
+  Serial.print("Reconnected! IP: ");
+  Serial.println(WiFi.localIP());
+  return true;
+}
