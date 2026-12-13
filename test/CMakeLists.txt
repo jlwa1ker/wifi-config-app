@@ -139,3 +139,9 @@ add_executable(test_reporter_logic test_reporter_logic.cpp)
 target_include_directories(test_reporter_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_reporter_logic PRIVATE Catch2::Catch2WithMain rapidcheck)
 catch_discover_tests(test_reporter_logic)
+
+# Unit + property test: WiFi reconnection state machine
+add_executable(test_wifi_reconnect_logic test_wifi_reconnect_logic.cpp)
+target_include_directories(test_wifi_reconnect_logic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_wifi_reconnect_logic PRIVATE Catch2::Catch2WithMain rapidcheck)
+catch_discover_tests(test_wifi_reconnect_logic)

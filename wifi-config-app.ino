@@ -37,6 +37,7 @@
 #include "include/reporter_logic.h"
 #include "include/display_power_logic.h"
 #include "include/temperature_convert.h"
+#include "include/wifi_reconnect_logic.h"
 
 #include <Wire.h>
 #include <Adafruit_GFX.h>
@@ -123,6 +124,8 @@ static const char* STATUS_RUNNING    = "RUN";
 static const char* STATUS_UPLOAD_OK  = "UPS";
 // UPE: Upload Failed — transmission to server failed, readings retained in cache
 static const char* STATUS_UPLOAD_ERR = "UPE";
+// DCN: Disconnected — WiFi connection lost, attempting to reconnect
+static const char* STATUS_DISCONNECTED = "DCN";
 
 // Current display state code for the status bar
 static const char* currentStateCode = STATUS_BOOTING;
@@ -132,6 +135,13 @@ static const char* currentStateCode = STATUS_BOOTING;
 // Declared here (ahead of the status bar drawing functions) so drawStatusBar()
 // can gate the time-sync icon on it.
 bool ntpSynced = false;
+
+// WiFi reconnection state machine (STA mode only)
+static WifiReconnectData wifiReconnect;
+
+// Stored credentials for reconnection (populated from credential store in setup)
+static char storedSsid[MAX_SSID_LENGTH + 1] = "";
+static char storedPassword[MAX_PASS_LENGTH + 1] = "";
 
 // --- Status Bar Drawing Functions ---
 
@@ -286,7 +296,10 @@ void oledMsg(const char* line1, const char* line2 = "", const char* line3 = "") 
 // Show current sensor averages and cache count (STA mode)
 void oledShowReadings(float temp_f, float humidity_pct, int cacheCount) {
   display.clearDisplay();
-  currentStateCode = STATUS_RUNNING;
+  // Don't override state code if disconnected — the status bar should show DCN
+  if (currentStateCode != STATUS_DISCONNECTED) {
+    currentStateCode = STATUS_RUNNING;
+  }
   drawStatusBar();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
@@ -430,6 +443,14 @@ void setup() {
       Serial.print("Connected! IP: ");
       Serial.println(wifiManager_getIP());
 
+      // Store credentials for reconnection during runtime
+      strncpy(storedSsid, creds.ssid, MAX_SSID_LENGTH);
+      storedSsid[MAX_SSID_LENGTH] = '\0';
+      strncpy(storedPassword, creds.password, MAX_PASS_LENGTH);
+      storedPassword[MAX_PASS_LENGTH] = '\0';
+
+      // Initialize WiFi reconnection state machine
+      wifiReconnect_init(wifiReconnect);
       
       char ipStr[20];
       IPAddress ip = wifiManager_getIP();
@@ -567,10 +588,44 @@ void loop() {
       }
     }
   } else if (currentState == STATE_STA_MODE) {
+    // --- WiFi connection monitoring and automatic reconnection ---
+    // Check WiFi status and update the reconnection state machine.
+    // Sensor polling and caching continue regardless; uploads are skipped when disconnected.
+    unsigned long now = millis();
+    if (wifiManager_isConnected()) {
+      // WiFi is healthy
+      if (wifiReconnect_isDisconnected(wifiReconnect)) {
+        // Just recovered from a disconnection
+        Serial.println("WiFi connection restored.");
+        wifiReconnect_connected(wifiReconnect);
+        currentStateCode = STATUS_RUNNING;
+      }
+    } else {
+      // WiFi is disconnected
+      wifiReconnect_disconnected(wifiReconnect);
+      currentStateCode = STATUS_DISCONNECTED;
+
+      if (wifiReconnect_shouldAttempt(wifiReconnect, now)) {
+        // Attempt reconnection
+        wifiReconnect_attemptStarted(wifiReconnect);
+        oledMsg("WiFi Lost", "Reconnecting...");
+        
+        if (wifiManager_ensureConnected(storedSsid, storedPassword)) {
+          wifiReconnect_attemptSucceeded(wifiReconnect);
+          currentStateCode = STATUS_RUNNING;
+          Serial.println("Reconnection succeeded.");
+        } else {
+          wifiReconnect_attemptFailed(wifiReconnect, now);
+          Serial.println("Reconnection failed. Will retry in 30 seconds.");
+        }
+      }
+    }
+
     // Advance the non-blocking NTP resync state machine. Handles the periodic
     // 24-hour resync with a 5-minute backoff retry on failure, without blocking
     // or starving the reporting path (issue #9).
-    if (ntpSynced) {
+    // Only tick when WiFi is connected — NTP requires network access.
+    if (ntpSynced && wifiManager_isConnected()) {
       static NtpState lastNtpState = NTP_IDLE;
       ntpClient_tick();
       NtpState ns = ntpClient_state();

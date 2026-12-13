@@ -113,3 +113,18 @@ This document specifies the requirements for a WiFi configuration application ru
 2. WHEN the Health_Endpoint returns a JSON body with the format {"status":"ok","version":"X.Y.Z"}, THE Device SHALL extract the "version" string value
 3. IF the Health_Endpoint returns a response that is not valid JSON, THEN THE Device SHALL strictly treat the response as a failed health check without attempting to extract partial data
 4. IF the Health_Endpoint returns valid JSON that does not contain the expected "status" or "version" fields, THEN THE Device SHALL treat the response as a successful health check with missing fields displayed as unavailable
+
+### Requirement 10: WiFi Connection Monitoring
+
+**User Story:** As a user, I want the device to automatically reconnect to my WiFi network if the connection is lost, so that the device continues operating without manual intervention.
+
+#### Acceptance Criteria
+
+1. WHILE the Device is in STA mode, THE Device SHALL check the WiFi connection status at least once per main loop iteration
+2. IF the WiFi connection is lost while in STA mode, THEN THE Device SHALL attempt to reconnect to the stored network using the saved credentials
+3. THE Device SHALL wait up to 20 seconds for each reconnection attempt to succeed or fail
+4. IF a reconnection attempt fails, THEN THE Device SHALL wait 30 seconds before attempting another reconnection
+5. WHILE the WiFi connection is lost, THE Device SHALL continue sensor polling and cache readings locally
+6. WHILE the WiFi connection is lost, THE OLED_Display status bar SHALL show "DCN" (disconnected) as the state code
+7. WHEN the WiFi connection is restored, THE OLED_Display status bar SHALL return to showing "RUN" as the state code
+8. THE Device SHALL NOT clear credentials or enter AP mode due to a temporary WiFi disconnection in STA mode; AP mode is only entered on boot when stored credentials fail
